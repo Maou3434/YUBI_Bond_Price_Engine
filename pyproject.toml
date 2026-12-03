@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yubi-bond-engine"
+version = "0.1.0"
+description = "Deterministic, high-throughput bond pricing, risk analytics, and demand elasticity engine"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy>=1.26.4,<2.2",
+    "numba>=0.60.0,<0.62",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0,<9.0",
+    "hypothesis>=6.112.0,<7.0",
+    "QuantLib>=1.35,<1.42",
+]
+
+[project.scripts]
+bond-engine = "bond_engine.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bond_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
