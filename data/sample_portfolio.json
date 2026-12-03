@@ -1,0 +1,182 @@
+{
+  "valuation_date": "2025-06-16",
+  "par_curve": [
+    {"tenor_years": 0.25, "par_rate": 0.0525},
+    {"tenor_years": 0.5,  "par_rate": 0.0535},
+    {"tenor_years": 1.0,  "par_rate": 0.0550},
+    {"tenor_years": 2.0,  "par_rate": 0.0570},
+    {"tenor_years": 3.0,  "par_rate": 0.0585},
+    {"tenor_years": 5.0,  "par_rate": 0.0610},
+    {"tenor_years": 7.0,  "par_rate": 0.0628},
+    {"tenor_years": 10.0, "par_rate": 0.0645},
+    {"tenor_years": 20.0, "par_rate": 0.0670},
+    {"tenor_years": 30.0, "par_rate": 0.0680}
+  ],
+  "bonds": [
+    {
+      "bond_id": "UST-5Y-BULLET",
+      "bond_type": "Fixed",
+      "issue_date": "2023-05-15",
+      "maturity_date": "2028-05-15",
+      "coupon_rate": 0.055,
+      "face_value": 100.0,
+      "frequency": 2,
+      "day_count": "ACT/ACT ICMA",
+      "business_day_convention": "Following",
+      "calendar": "USNY",
+      "market_ytm": 0.0595
+    },
+    {
+      "bond_id": "CORP-US-30360",
+      "bond_type": "Fixed",
+      "issue_date": "2024-02-29",
+      "maturity_date": "2029-02-28",
+      "coupon_rate": 0.0675,
+      "face_value": 100.0,
+      "frequency": 2,
+      "day_count": "30/360 US",
+      "business_day_convention": "Modified Following",
+      "calendar": "USNY",
+      "end_of_month": true,
+      "market_clean_price": 101.45
+    },
+    {
+      "bond_id": "EURO-30E360",
+      "bond_type": "Fixed",
+      "issue_date": "2022-03-31",
+      "maturity_date": "2027-03-31",
+      "coupon_rate": 0.0425,
+      "face_value": 100.0,
+      "frequency": 1,
+      "day_count": "30E/360",
+      "business_day_convention": "Modified Following",
+      "calendar": "TARGET",
+      "end_of_month": true,
+      "market_ytm": 0.048
+    },
+    {
+      "bond_id": "GILT-EXDIV-UK",
+      "bond_type": "Fixed",
+      "issue_date": "2021-06-25",
+      "maturity_date": "2031-06-25",
+      "coupon_rate": 0.06,
+      "face_value": 100.0,
+      "frequency": 2,
+      "day_count": "ACT/ACT ICMA",
+      "business_day_convention": "Following",
+      "calendar": "TARGET",
+      "ex_dividend_days": 7,
+      "market_ytm": 0.0615
+    },
+    {
+      "bond_id": "ZERO-10Y-STRIPS",
+      "bond_type": "ZeroCoupon",
+      "issue_date": "2020-06-15",
+      "maturity_date": "2035-06-15",
+      "coupon_rate": 0.0,
+      "face_value": 100.0,
+      "frequency": 0,
+      "day_count": "ACT/365F",
+      "business_day_convention": "Unadjusted",
+      "calendar": "NONE",
+      "market_ytm": 0.064
+    },
+    {
+      "bond_id": "AMORT-INFRA-IN",
+      "bond_type": "Amortizing",
+      "issue_date": "2024-01-15",
+      "maturity_date": "2028-01-15",
+      "coupon_rate": 0.0825,
+      "face_value": 100.0,
+      "frequency": 2,
+      "day_count": "ACT/365F",
+      "business_day_convention": "Modified Following",
+      "calendar": "IN_MUMBAI",
+      "amortization_schedule": [
+        ["2026-01-15", 0.25],
+        ["2027-01-15", 0.25],
+        ["2028-01-15", 0.50]
+      ],
+      "market_ytm": 0.079
+    },
+    {
+      "bond_id": "STEPUP-NBFC-IN",
+      "bond_type": "StepUp",
+      "issue_date": "2023-09-01",
+      "maturity_date": "2028-09-01",
+      "coupon_rate": 0.072,
+      "face_value": 100.0,
+      "frequency": 4,
+      "day_count": "ACT/360",
+      "business_day_convention": "Following",
+      "calendar": "IN_MUMBAI",
+      "step_up_schedule": [
+        ["2025-09-01", 0.080],
+        ["2027-09-01", 0.090]
+      ],
+      "market_ytm": 0.084
+    },
+    {
+      "bond_id": "FRN-CAPPED-USD",
+      "bond_type": "Floating",
+      "issue_date": "2024-04-01",
+      "maturity_date": "2027-04-01",
+      "coupon_rate": 0.052,
+      "face_value": 100.0,
+      "frequency": 4,
+      "day_count": "ACT/360",
+      "business_day_convention": "Modified Following",
+      "calendar": "USNY",
+      "spread": 0.0175,
+      "floor_rate": 0.045,
+      "cap_rate": 0.075,
+      "index_rate": 0.051,
+      "market_ytm": 0.068
+    },
+    {
+      "bond_id": "STUB-SHORT-FRONT",
+      "bond_type": "Fixed",
+      "issue_date": "2024-11-10",
+      "maturity_date": "2029-09-15",
+      "coupon_rate": 0.0625,
+      "face_value": 100.0,
+      "frequency": 2,
+      "day_count": "ACT/ACT ISDA",
+      "business_day_convention": "Following",
+      "calendar": "USNY",
+      "stub_type": "ShortFront",
+      "market_ytm": 0.061
+    },
+    {
+      "bond_id": "NEG-YIELD-BUND",
+      "bond_type": "Fixed",
+      "issue_date": "2021-08-15",
+      "maturity_date": "2027-08-15",
+      "coupon_rate": 0.005,
+      "face_value": 100.0,
+      "frequency": 1,
+      "day_count": "30E/360 ISDA",
+      "business_day_convention": "Unadjusted",
+      "calendar": "TARGET",
+      "market_ytm": -0.0035
+    }
+  ],
+  "primary_issuance": {
+    "bond_id": "UST-5Y-BULLET",
+    "settlement_date": "2025-06-16",
+    "supply": 500.0,
+    "bids": [
+      {"investor_id": "PENSION-01", "limit_price": 101.20, "quantity": 60.0},
+      {"investor_id": "INSURER-02", "limit_price": 100.60, "quantity": 80.0},
+      {"investor_id": "SWF-03",     "limit_price": 100.10, "quantity": 90.0},
+      {"investor_id": "MF-04",      "limit_price": 99.75,  "quantity": 75.0},
+      {"investor_id": "BANK-05",    "limit_price": 99.40,  "quantity": 100.0},
+      {"investor_id": "ASSET-06",   "limit_price": 99.00,  "quantity": 65.0},
+      {"investor_id": "HEDGE-07",   "limit_price": 99.00,  "quantity": 85.0},
+      {"investor_id": "TREAS-08",   "limit_price": 98.55,  "quantity": 95.0},
+      {"investor_id": "MF-09",      "limit_price": 98.10,  "quantity": 110.0},
+      {"investor_id": "CORP-10",    "limit_price": 97.60,  "quantity": 120.0},
+      {"investor_id": "RETAIL-11",  "limit_price": 97.10,  "quantity": 80.0}
+    ]
+  }
+}
