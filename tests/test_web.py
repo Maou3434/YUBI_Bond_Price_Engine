@@ -17,11 +17,15 @@ def test_web_ui_endpoints_and_invariants():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     try:
-        # 1. GET / returns HTML workbench
+        # 1. GET / returns HTML workbench and GET /favicon.ico returns 200
         with opener.open(f"{base}/") as resp:
             assert resp.status == 200
             html = resp.read().decode("utf-8")
-            assert "Yubi High-Precision Bond Pricing Engine" in html
+            assert "YUBI // FI-ENGINE" in html
+
+        with opener.open(f"{base}/favicon.ico") as resp:
+            assert resp.status == 200
+            assert "svg" in resp.read().decode("utf-8")
 
         # 2. GET /api/portfolio returns 10 bonds, curve nodes, and primary issuance
         with opener.open(f"{base}/api/portfolio") as resp:
@@ -59,6 +63,7 @@ def test_web_ui_endpoints_and_invariants():
             assert clr["total_allocated"] <= 625.0 + 1e-6
             assert clr["point_elasticity_at_clear"] <= 0.0
             assert len(clr["demand_curve"]) > 10
+            assert all("bid_quantity" in a and "fill_pct" in a for a in clr["allocations"])
     finally:
         server.shutdown()
         server.server_close()
