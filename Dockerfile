@@ -16,4 +16,6 @@ COPY tests ./tests
 
 RUN uv sync --frozen
 
+EXPOSE 8000
+
 CMD ["sh", "-c", "uv run --frozen pytest -q && uv run --frozen bond-engine run"]

@@ -21,8 +21,17 @@ uv sync --frozen && uv run --frozen pytest -q && uv run --frozen bond-engine run
 Or via `make`:
 
 ```bash
-make docker-run   # containerized build + end-to-end run
+make docker-run   # containerized build + end-to-end CLI run
+make docker-ui    # launch interactive Web UI workbench at http://localhost:8000
 make run          # local uv run
+```
+
+### Interactive Web UI Workbench
+
+Launch the zero-dependency interactive fixed-income workbench inside Docker and open **http://localhost:8000**:
+
+```bash
+docker run --rm -p 8000:8000 yubi-bond-engine uv run --frozen bond-engine serve --host 0.0.0.0 --port 8000
 ```
 
 ---
@@ -49,7 +58,8 @@ yubi-challenge-bond-engine/
 │   ├── pricing.py            # Neumaier sum, accrued/ex-div, hybrid NR+Brent YTM, Z-spread, duration/DV01
 │   ├── elasticity.py         # Demand curves, point/arc elasticity & uniform-price book clearing
 │   ├── batch.py              # Contiguous SoA Numba serial/parallel kernels & benchmark harness
-│   └── cli.py                # CLI (`run`, `price`, `bench`)
+│   ├── web.py                # Zero-dependency stdlib HTTP server & interactive SVG workbench UI
+│   └── cli.py                # CLI (`run`, `price`, `bench`, `serve`)
 └── tests/
     ├── test_daycount.py          # ISDA/ICMA conventions & Feb/leap-year rules
     ├── test_schedule.py          # Stubs, payment lag, amortizing, step-up, floating, ex-div

@@ -18,7 +18,7 @@ Fixed-income platforms require deterministic, sub-millisecond bond valuation acr
 **Key Trade-Off:** Pure-Python + Numba JIT runtime (zero runtime `QuantLib` dependency) keeps the engine lean and modifiable live, while `QuantLib` serves solely as an external differential test oracle.
 
 ## 3. User Interface Design
-The `bond-engine` CLI exposes `run`, `price --input <file>`, and `bench --n-bonds N`, outputting aligned tabular valuation/risk summaries, primary-issuance clearing ladders, batch benchmark statistics, and optional `--json-out` artifacts.
+The `bond-engine` CLI exposes `run`, `price --input <file>`, `bench --n-bonds N`, and `serve` (launching an offline-capable Web UI workbench at `localhost:8000` with live bond repricing, bootstrapped curve/demand SVG charts, supply-shock slider, and `--json-out` artifacts).
 
 ## 4. System Architecture & Technical Approach
 - **Calendars & Day Counts (`calendars.py`, `daycount.py`):** O(1) `frozenset` calendars (`USNY`, `TARGET`, `IN_MUMBAI`) and exact ISDA/ICMA conventions (`ACT/360`, `ACT/365F`, `ACT/ACT ISDA`, `ACT/ACT ICMA` stub stepping, `30/360 US`, `30E/360`, `30E/360 ISDA`).
@@ -28,7 +28,7 @@ The `bond-engine` CLI exposes `run`, `price --input <file>`, and `bench --n-bond
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - **Enforced Invariants:** Clean/dirty parity (`< 1e-11`), price↔YTM round-trip (`< 1e-10`), strict monotonicity ($dP/dy < 0$) and positive convexity, par-bond identity, day-count additivity, non-positive demand elasticity ($\varepsilon_d \le 0$) with allocation conservation ($\le \text{Supply}$), and bit-exact serial-vs-parallel batch equality (`0.0` diff via strictly sequential per-bond cash-flow loops inside `prange`).
-- **Edge & Oracle Coverage:** 58 `pytest` + `Hypothesis` + `QuantLib 1.41` tests covering `-4%` to `+80%` yields, 1-day maturity, leap-year boundaries, short/long stubs, and weekend payment lags.
+- **Edge & Oracle Coverage:** 59 `pytest` + `Hypothesis` + `QuantLib 1.41` tests covering `-4%` to `+80%` yields, 1-day maturity, leap-year boundaries, short/long stubs, weekend payment lags, and Web UI endpoints.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 **Environment:** Python `3.11.9`, Windows (`13th Gen Intel Core i7-13620H`, 16 logical CPUs), `numpy 2.1.3`, `numba 0.61.2`, 20,000 synthetic bonds (max 68 cash flows/bond), `uv.lock` pinned.
