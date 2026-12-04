@@ -270,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--n-bonds", type=int, default=20_000)
     p_bench.add_argument("--json-out", type=Path, default=None)
 
+    p_serve = sub.add_parser("serve", help="Start interactive fixed-income Web UI workbench")
+    p_serve.add_argument("--host", type=str, default="0.0.0.0")
+    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--input", type=Path, default=_default_data_path())
+
     args = parser.parse_args(argv)
     cmd = args.command or "run"
 
@@ -299,6 +304,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(bench_out, indent=2))
         if args.json_out is not None:
             args.json_out.write_text(json.dumps(bench_out, indent=2), encoding="utf-8")
+        return 0
+
+    if cmd == "serve":
+        from bond_engine.web import serve_ui
+
+        serve_ui(host=args.host, port=args.port, data_path=args.input)
         return 0
 
     return 1
