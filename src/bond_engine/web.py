@@ -309,6 +309,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      overflow-x: hidden;
       background: var(--bg-canvas);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -430,18 +432,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
     /* Full-bleed tiled pane layout (1px hairline dividers, zero floating cards) */
     .workspace {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
+      overflow-x: hidden;
       gap: 1px;
       background: var(--hairline);
     }
     .split-58-42 {
       display: grid;
-      grid-template-columns: 58fr 42fr;
+      grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
       gap: 1px;
       background: var(--hairline);
     }
     .split-52-48 {
       display: grid;
-      grid-template-columns: 52fr 48fr;
+      grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
       gap: 1px;
       background: var(--hairline);
     }
@@ -511,7 +516,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       font-size: 12px;
     }
     th, td {
-      padding: 5px 10px;
+      padding: 5px 8px;
       border-bottom: 1px solid var(--hairline);
       text-align: right;
       white-space: nowrap;
@@ -654,11 +659,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
     .bar-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       justify-content: flex-end;
     }
     .bar-track {
-      width: 48px;
+      width: 38px;
       height: 5px;
       background: var(--bg-canvas);
       border: 1px solid var(--hairline);
