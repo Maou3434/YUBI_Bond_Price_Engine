@@ -214,37 +214,42 @@ def _print_report(portfolio_out: dict[str, Any], bench_out: dict[str, Any] | Non
             )
 
     if bench_out is not None:
-        print("\n--- High-Throughput Deterministic Batch Benchmark ---")
+        print("\n--- High-Throughput Deterministic Batch Benchmark (Median-of-5) ---")
         env = bench_out["environment"]
         det = bench_out["determinism_and_accuracy"]
         lat = bench_out["single_call_latency_us"]
         print(
             f"Env: Python {env['python_version']} | CPUs={env['cpu_count']} | "
-            f"Bonds={bench_out['n_bonds']:,} (max {bench_out['max_cash_flows_per_bond']} CFs/bond)"
+            f"Bonds={bench_out['n_bonds']:,} (max {bench_out['max_cash_flows_per_bond']} CFs/bond | "
+            f"trials={bench_out['trials']})"
         )
         print(
-            f"Python Baseline : {bench_out['python_throughput_bonds_per_sec']:>12,.0f} bonds/s "
+            f"End-to-End (Pack+Par): {bench_out['end_to_end_parallel_throughput_bonds_per_sec']:>10,.0f} bonds/s "
+            f"(pack={bench_out['pack_schedule_sec']*1e3:.2f} ms + kernel={bench_out['numba_parallel_sec']*1e3:.2f} ms)"
+        )
+        print(
+            f"Python 6-Metric Base : {bench_out['python_throughput_bonds_per_sec']:>10,.0f} bonds/s "
             f"({bench_out['python_baseline_sec']*1e3:.2f} ms)"
         )
         print(
-            f"Numba JIT Serial: {bench_out['numba_serial_throughput_bonds_per_sec']:>12,.0f} bonds/s "
+            f"Numba JIT Serial     : {bench_out['numba_serial_throughput_bonds_per_sec']:>10,.0f} bonds/s "
             f"({bench_out['numba_serial_sec']*1e3:.2f} ms | {bench_out['speedup_serial_vs_python']:.1f}x)"
         )
         print(
-            f"Numba JIT Paral : {bench_out['numba_parallel_throughput_bonds_per_sec']:>12,.0f} bonds/s "
+            f"Numba JIT Parallel   : {bench_out['numba_parallel_throughput_bonds_per_sec']:>10,.0f} bonds/s "
             f"({bench_out['numba_parallel_sec']*1e3:.2f} ms | {bench_out['speedup_parallel_vs_python']:.1f}x | "
             f"{bench_out['amortized_batch_us_per_bond_parallel']:.3f} us/bond)"
         )
         print(
-            f"YTM Solve Paral : {bench_out['ytm_parallel_throughput_solves_per_sec']:>12,.0f} solves/s "
+            f"YTM Solve Parallel   : {bench_out['ytm_parallel_throughput_solves_per_sec']:>10,.0f} solves/s "
             f"({bench_out['ytm_parallel_sec']*1e3:.2f} ms)"
         )
         print(
-            f"Single-Call Lat : p50={lat['p50']:.2f} us | p95={lat['p95']:.2f} us | p99={lat['p99']:.2f} us"
+            f"Single-Call Latency  : p50={lat['p50']:.2f} us | p95={lat['p95']:.2f} us | p99={lat['p99']:.2f} us"
         )
         print(
-            f"Bit-Exact Parity: |Serial - Parallel| Price={det['serial_vs_parallel_price_max_diff']:.1e} | "
-            f"YTM={det['serial_vs_parallel_ytm_max_diff']:.1e} | "
+            f"Parity & Accuracy    : |Ser-Par|={det['serial_vs_parallel_price_max_diff']:.1e} | "
+            f"|Py6-JIT|={det['python_vs_jit_max_diff']:.2e} | "
             f"YTM RoundTrip MaxErr={det['ytm_roundtrip_max_err']:.2e}"
         )
     print("=" * 88)

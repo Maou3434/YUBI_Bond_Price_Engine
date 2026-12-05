@@ -228,14 +228,22 @@ def _pv_scalar_only(
     base = 1.0 + y / f
     inv_base = 1.0 / base
     pv_sum = 0.0
+    pv_c = 0.0
     d1_sum = 0.0
+    d1_c = 0.0
     for k in range(cnt):
         c = amounts_row[k]
         t = times_row[k]
         pv = c * (base ** (-f * t))
-        pv_sum += pv
-        d1_sum += -t * pv * inv_base
-    return pv_sum, d1_sum
+        t_pv = pv_sum + pv
+        pv_c += (pv_sum - t_pv) + pv if abs(pv_sum) >= abs(pv) else (pv - t_pv) + pv_sum
+        pv_sum = t_pv
+
+        d1 = -t * pv * inv_base
+        t_d1 = d1_sum + d1
+        d1_c += (d1_sum - t_d1) + d1 if abs(d1_sum) >= abs(d1) else (d1 - t_d1) + d1_sum
+        d1_sum = t_d1
+    return pv_sum + pv_c, d1_sum + d1_c
 
 
 @njit(cache=False)
@@ -248,12 +256,15 @@ def _solve_one_ytm(
     clean_target: float,
     init_cpn: float,
 ) -> float:
-    if cnt == 0:
-        return 0.0
+    if cnt == 0 or not math.isfinite(clean_target) or not math.isfinite(acc):
+        return math.nan
     target_dirty = clean_target + acc
+    if target_dirty <= 0.0:
+        return math.nan
+
     y_min_hard = -f + 1e-4
     y = init_cpn
-    if y <= y_min_hard + 0.01:
+    if not math.isfinite(y) or y <= y_min_hard + 0.01:
         y = y_min_hard + 0.01
     if y > 1.0:
         y = 1.0
@@ -267,7 +278,7 @@ def _solve_one_ytm(
         if abs(dp) <= 1e-14:
             break
         y_next = y - diff / dp
-        if y_next <= y_min_hard or y_next > 20.0 or not math.isfinite(y_next):
+        if y_next <= y_min_hard or y_next > 1e6 or not math.isfinite(y_next):
             break
         if abs(y_next - y) <= tol * (1.0 + abs(y)):
             pv_next, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, y_next)
@@ -275,24 +286,30 @@ def _solve_one_ytm(
                 return y_next
         y = y_next
 
-    # Bracketed bisection/secant fallback guaranteed to converge
+    # Bracketed bisection fallback guaranteed to converge across wide price ranges
     lo = y_min_hard + 1e-4 if y_min_hard + 1e-4 > -0.5 else -0.5
     pv_lo, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, lo)
     while pv_lo - target_dirty < 0.0:
         next_lo = 0.5 * (lo + y_min_hard)
-        if abs(next_lo - lo) < 1e-9:
+        if abs(next_lo - lo) < 1e-12:
             break
         lo = next_lo
         pv_lo, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, lo)
 
     hi = 0.10
     pv_hi, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, hi)
-    while pv_hi - target_dirty > 0.0 and hi < 100.0:
+    while pv_hi - target_dirty > 0.0 and hi < 1e8:
         hi *= 2.0
         pv_hi, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, hi)
+        if not math.isfinite(pv_hi):
+            break
 
     fa = pv_lo - target_dirty
-    for _ in range(90):
+    fb = pv_hi - target_dirty
+    if not (math.isfinite(fa) and math.isfinite(fb)) or fa * fb > 0.0:
+        return math.nan
+
+    for _ in range(110):
         mid = 0.5 * (lo + hi)
         pv_mid, _ = _pv_scalar_only(amounts_row, times_row, cnt, f, mid)
         fm = pv_mid - target_dirty
@@ -400,6 +417,7 @@ def solve_ytm_batch_jit(
     clean_prices: np.ndarray,
     *,
     parallel: bool = True,
+    raise_on_invalid: bool = True,
 ) -> np.ndarray:
     """Solve YTM for a packed batch of clean prices via Numba JIT."""
     n = pack.cf_amounts.shape[0]
@@ -416,24 +434,90 @@ def solve_ytm_batch_jit(
         pack.coupon_rates,
         out_ytms,
     )
+    if raise_on_invalid and not np.all(np.isfinite(out_ytms)):
+        bad_idx = int(np.where(~np.isfinite(out_ytms))[0][0])
+        raise ValueError(
+            f"Invalid or unbracketed target price at batch index {bad_idx}: "
+            f"clean_price={cp_f64[bad_idx]}, accrued={pack.accrued[bad_idx]}"
+        )
     return out_ytms
 
 
-def _price_batch_python_baseline(pack: BatchPack, ytms: np.ndarray) -> np.ndarray:
-    """Pure-Python baseline loop over packed cash-flow arrays for fair speedup comparison."""
+def _price_batch_python_baseline(pack: BatchPack, ytms: np.ndarray) -> BatchOutput:
+    """Apples-to-apples pure-Python baseline computing all 6 outputs with Neumaier summation."""
     n = pack.cf_amounts.shape[0]
-    dirty = np.empty(n, dtype=np.float64)
+    out_dirty = np.empty(n, dtype=np.float64)
+    out_clean = np.empty(n, dtype=np.float64)
+    out_mac = np.empty(n, dtype=np.float64)
+    out_mod = np.empty(n, dtype=np.float64)
+    out_conv = np.empty(n, dtype=np.float64)
+    out_dv01 = np.empty(n, dtype=np.float64)
+
     for i in range(n):
         cnt = int(pack.cf_counts[i])
+        if cnt == 0:
+            out_dirty[i] = 0.0
+            out_clean[i] = 0.0
+            out_mac[i] = 0.0
+            out_mod[i] = 0.0
+            out_conv[i] = 0.0
+            out_dv01[i] = 0.0
+            continue
+
         f = float(pack.freqs[i])
+        acc = float(pack.accrued[i])
         base = 1.0 + float(ytms[i]) / f
-        pv = 0.0
+        inv_base = 1.0 / base
+        inv_base2 = inv_base * inv_base
+
+        pv_sum = 0.0
+        pv_c = 0.0
+        d1_sum = 0.0
+        d1_c = 0.0
+        d2_sum = 0.0
+        d2_c = 0.0
+
         row_a = pack.cf_amounts[i]
         row_t = pack.cf_times[i]
         for k in range(cnt):
-            pv += float(row_a[k]) * (base ** (-f * float(row_t[k])))
-        dirty[i] = pv
-    return dirty
+            c = float(row_a[k])
+            t = float(row_t[k])
+            pv = c * (base ** (-f * t))
+
+            t_pv = pv_sum + pv
+            pv_c += (pv_sum - t_pv) + pv if abs(pv_sum) >= abs(pv) else (pv - t_pv) + pv_sum
+            pv_sum = t_pv
+
+            d1 = -t * pv * inv_base
+            t_d1 = d1_sum + d1
+            d1_c += (d1_sum - t_d1) + d1 if abs(d1_sum) >= abs(d1) else (d1 - t_d1) + d1_sum
+            d1_sum = t_d1
+
+            d2 = t * (t + 1.0 / f) * pv * inv_base2
+            t_d2 = d2_sum + d2
+            d2_c += (d2_sum - t_d2) + d2 if abs(d2_sum) >= abs(d2) else (d2 - t_d2) + d2_sum
+            d2_sum = t_d2
+
+        dirty = pv_sum + pv_c
+        d1_tot = d1_sum + d1_c
+        d2_tot = d2_sum + d2_c
+        mod_dur = -d1_tot / dirty if dirty > 0.0 else 0.0
+
+        out_dirty[i] = dirty
+        out_clean[i] = dirty - acc
+        out_mod[i] = mod_dur
+        out_mac[i] = mod_dur * base
+        out_conv[i] = d2_tot / dirty if dirty > 0.0 else 0.0
+        out_dv01[i] = mod_dur * dirty * 1e-4
+
+    return BatchOutput(
+        dirty_prices=out_dirty,
+        clean_prices=out_clean,
+        macaulay_durations=out_mac,
+        modified_durations=out_mod,
+        convexities=out_conv,
+        dv01s=out_dv01,
+    )
 
 
 def _generate_synthetic_portfolio(n_bonds: int, seed: int = 42) -> tuple[list[BondSpec], list[date], np.ndarray]:
@@ -482,8 +566,12 @@ def _generate_synthetic_portfolio(n_bonds: int, seed: int = 42) -> tuple[list[Bo
     return specs, settles, ytms
 
 
-def run_benchmark(n_bonds: int = 20_000, seed: int = 42) -> dict[str, object]:
-    """Run baseline vs Numba serial vs Numba parallel benchmarks and verify bit-exact parity."""
+def run_benchmark(
+    n_bonds: int = 20_000,
+    seed: int = 42,
+    trials: int = 5,
+) -> dict[str, object]:
+    """Run median-of-N benchmarks separating schedule+pack E2E vs pre-packed kernels."""
     specs, settles, ytms = _generate_synthetic_portfolio(n_bonds=n_bonds, seed=seed)
 
     t_pack0 = time.perf_counter()
@@ -506,29 +594,51 @@ def run_benchmark(n_bonds: int = 20_000, seed: int = 42) -> dict[str, object]:
     _ = solve_ytm_batch_jit(warm_pack, np.array([100.0]), parallel=True)
     jit_warmup_sec = time.perf_counter() - t_jit0
 
-    # 1. Pure Python baseline
-    t0 = time.perf_counter()
-    py_dirty = _price_batch_python_baseline(pack, ytms)
-    py_sec = time.perf_counter() - t0
+    # Run warm repeated trials and take median for reproducible timing
+    py_times: list[float] = []
+    ser_times: list[float] = []
+    par_times: list[float] = []
+    ytm_ser_times: list[float] = []
+    ytm_par_times: list[float] = []
 
-    # 2. Numba Serial
-    t0 = time.perf_counter()
-    ser_out = price_batch_jit(pack, ytms, parallel=False)
-    ser_sec = time.perf_counter() - t0
+    py_out = None
+    ser_out = None
+    par_out = None
+    ytm_ser = None
+    ytm_par = None
 
-    # 3. Numba Parallel
-    t0 = time.perf_counter()
-    par_out = price_batch_jit(pack, ytms, parallel=True)
-    par_sec = time.perf_counter() - t0
+    for _ in range(max(1, trials)):
+        t0 = time.perf_counter()
+        py_out = _price_batch_python_baseline(pack, ytms)
+        py_times.append(time.perf_counter() - t0)
 
-    # 4. YTM Solve Batch (Serial vs Parallel)
-    t0 = time.perf_counter()
-    ytm_ser = solve_ytm_batch_jit(pack, ser_out.clean_prices, parallel=False)
-    ytm_ser_sec = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        ser_out = price_batch_jit(pack, ytms, parallel=False)
+        ser_times.append(time.perf_counter() - t0)
 
-    t0 = time.perf_counter()
-    ytm_par = solve_ytm_batch_jit(pack, par_out.clean_prices, parallel=True)
-    ytm_par_sec = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        par_out = price_batch_jit(pack, ytms, parallel=True)
+        par_times.append(time.perf_counter() - t0)
+
+        t0 = time.perf_counter()
+        ytm_ser = solve_ytm_batch_jit(pack, ser_out.clean_prices, parallel=False)
+        ytm_ser_times.append(time.perf_counter() - t0)
+
+        t0 = time.perf_counter()
+        ytm_par = solve_ytm_batch_jit(pack, par_out.clean_prices, parallel=True)
+        ytm_par_times.append(time.perf_counter() - t0)
+
+    assert py_out is not None and ser_out is not None and par_out is not None
+    assert ytm_ser is not None and ytm_par is not None
+
+    py_sec = float(np.median(py_times))
+    ser_sec = float(np.median(ser_times))
+    par_sec = float(np.median(par_times))
+    ytm_ser_sec = float(np.median(ytm_ser_times))
+    ytm_par_sec = float(np.median(ytm_par_times))
+
+    e2e_par_sec = pack_sec + par_sec
+    e2e_py_sec = pack_sec + py_sec
 
     # Measure individual-bond latency distribution (microseconds) across 500 single-bond calls
     single_lat_us: list[float] = []
@@ -550,7 +660,16 @@ def run_benchmark(n_bonds: int = 20_000, seed: int = 42) -> dict[str, object]:
 
     serial_vs_parallel_price_diff = float(np.max(np.abs(ser_out.dirty_prices - par_out.dirty_prices)))
     serial_vs_parallel_ytm_diff = float(np.max(np.abs(ytm_ser - ytm_par)))
-    python_vs_jit_diff = float(np.max(np.abs(py_dirty - par_out.dirty_prices)))
+    python_vs_jit_diff = float(
+        max(
+            np.max(np.abs(py_out.dirty_prices - par_out.dirty_prices)),
+            np.max(np.abs(py_out.clean_prices - par_out.clean_prices)),
+            np.max(np.abs(py_out.macaulay_durations - par_out.macaulay_durations)),
+            np.max(np.abs(py_out.modified_durations - par_out.modified_durations)),
+            np.max(np.abs(py_out.convexities - par_out.convexities)),
+            np.max(np.abs(py_out.dv01s - par_out.dv01s)),
+        )
+    )
     ytm_roundtrip_err = float(np.max(np.abs(ytms - ytm_par)))
 
     return {
@@ -561,9 +680,14 @@ def run_benchmark(n_bonds: int = 20_000, seed: int = 42) -> dict[str, object]:
             "numpy_version": np.__version__,
         },
         "n_bonds": n_bonds,
+        "trials": trials,
         "max_cash_flows_per_bond": int(pack.cf_amounts.shape[1]),
         "pack_schedule_sec": pack_sec,
         "jit_warmup_sec": jit_warmup_sec,
+        "end_to_end_parallel_sec": e2e_par_sec,
+        "end_to_end_parallel_throughput_bonds_per_sec": n_bonds / e2e_par_sec,
+        "end_to_end_python_sec": e2e_py_sec,
+        "end_to_end_python_throughput_bonds_per_sec": n_bonds / e2e_py_sec,
         "python_baseline_sec": py_sec,
         "python_throughput_bonds_per_sec": n_bonds / py_sec,
         "numba_serial_sec": ser_sec,

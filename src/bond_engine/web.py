@@ -937,7 +937,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </thead>
             <tbody id="bench-body">
               <tr>
-                <td class="left">Pure Python Baseline</td>
+                <td class="left">End-to-End (Schedule+Pack+Par)</td>
+                <td class="mono" id="b-e2e-tps">—</td>
+                <td class="mono" id="b-e2e-ms">—</td>
+                <td class="mono" id="b-e2e-spd">—</td>
+                <td class="mono" style="color:var(--text-muted)">Cold Schedule</td>
+              </tr>
+              <tr>
+                <td class="left">Pure Python (6-Metric Pre-Packed)</td>
                 <td class="mono" id="b-py-tps">—</td>
                 <td class="mono" id="b-py-ms">—</td>
                 <td class="mono">1.0x</td>
@@ -1404,6 +1411,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
         const b = await resp.json();
         const lat = b.single_call_latency_us;
         const det = b.determinism_and_accuracy;
+
+        document.getElementById("b-e2e-tps").textContent = `${Math.round(b.end_to_end_parallel_throughput_bonds_per_sec).toLocaleString()}/s`;
+        document.getElementById("b-e2e-ms").textContent = `${(b.end_to_end_parallel_sec * 1e3).toFixed(1)} ms`;
+        document.getElementById("b-e2e-spd").textContent = `${fmt(b.end_to_end_python_sec / b.end_to_end_parallel_sec, 1)}x`;
 
         document.getElementById("b-py-tps").textContent = `${Math.round(b.python_throughput_bonds_per_sec).toLocaleString()}/s`;
         document.getElementById("b-py-ms").textContent = `${(b.python_baseline_sec * 1e3).toFixed(2)} ms`;

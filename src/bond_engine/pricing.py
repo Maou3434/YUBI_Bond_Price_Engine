@@ -377,12 +377,12 @@ def yield_from_price(
     lo = max(y_min_hard + 1e-4, -0.5)
     while obj(lo) < 0.0:
         next_lo = 0.5 * (lo + y_min_hard)
-        if abs(next_lo - lo) < 1e-9:
+        if abs(next_lo - lo) < 1e-12:
             break
         lo = next_lo
 
     hi = 0.10
-    while obj(hi) > 0.0 and hi < 100.0:
+    while obj(hi) > 0.0 and hi < 1e8:
         hi *= 2.0
 
     return _brent_root(obj, lo, hi, tol=tol, max_iter=max_iter)
