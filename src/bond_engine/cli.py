@@ -219,9 +219,10 @@ def _print_report(portfolio_out: dict[str, Any], bench_out: dict[str, Any] | Non
         det = bench_out["determinism_and_accuracy"]
         lat = bench_out["single_call_latency_us"]
         print(
-            f"Env: Python {env['python_version']} | CPUs={env['cpu_count']} | "
-            f"Bonds={bench_out['n_bonds']:,} (max {bench_out['max_cash_flows_per_bond']} CFs/bond | "
-            f"trials={bench_out['trials']})"
+            f"Env: Python {env['python_version']} | NumPy {env['numpy_version']} | "
+            f"Numba {env['numba_version']} (threads={env['numba_threads']}, layer={env['numba_threading_layer']}) | "
+            f"CPUs={env['cpu_count']} | Bonds={bench_out['n_bonds']:,} "
+            f"(max {bench_out['max_cash_flows_per_bond']} CFs/bond | trials={bench_out['trials']})"
         )
         print(
             f"End-to-End (Pack+Par): {bench_out['end_to_end_parallel_throughput_bonds_per_sec']:>10,.0f} bonds/s "

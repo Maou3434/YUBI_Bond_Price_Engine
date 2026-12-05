@@ -1,6 +1,15 @@
-"""Yield curve validation, log-linear interpolation, extrapolation, and QuantLib oracle tests."""
+"""Yield curve validation, log-linear interpolation, extrapolation, and QuantLib oracle tests.
 
-import math
+Oracle scope note:
+- Standard aligned/gapped integer-period par curves (Annual, Semiannual, Quarterly)
+  under 30/360 BondBasis + NullCalendar are cross-validated directly against
+  independently constructed QuantLib DepositRateHelper + FixedRateBondHelper
+  instruments via QuantLib.PiecewiseLogLinearDiscount.
+- Fractional non-aligned stub tenors (e.g., 0.75Y, 1.25Y, 2.5Y) use our backward
+  first-stub par convention and are verified via exact par-repricing self-consistency
+  (|PV - 1.0| < 1e-12) rather than independent QuantLib helpers.
+"""
+
 from datetime import date
 
 import pytest
@@ -40,14 +49,18 @@ def test_curve_validation_errors():
     with pytest.raises(ValueError, match="Duplicate"):
         YieldCurve(val, [YieldCurveNode(1.0, 0.95), YieldCurveNode(1.0, 0.94)])
 
+    with pytest.raises(ValueError, match="Discount factor at tenor 0.0"):
+        YieldCurve(val, [YieldCurveNode(0.0, 0.99), YieldCurveNode(1.0, 0.95)])
+
     with pytest.raises(ValueError, match="positive"):
         YieldCurve.bootstrap_from_par_curve(val, [(0.0, 0.05)], frequency=2)
 
     with pytest.raises(ValueError, match="positive"):
         YieldCurve.bootstrap_from_par_curve(val, [(-1.0, 0.05)], frequency=2)
 
-    with pytest.raises(ValueError, match="Non-finite"):
-        YieldCurve.bootstrap_from_par_curve(val, [(1.0, float("nan"))], frequency=2)
+    for bad_rate in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="Non-finite"):
+            YieldCurve.bootstrap_from_par_curve(val, [(1.0, bad_rate)], frequency=2)
 
     with pytest.raises(ValueError, match="Implausible"):
         YieldCurve.bootstrap_from_par_curve(val, [(0.5, -2.5)], frequency=2)
@@ -57,6 +70,11 @@ def test_curve_validation_errors():
 
     with pytest.raises(ValueError, match="bracket"):
         YieldCurve.bootstrap_from_par_curve(val, [(0.5, 0.10), (2.0, 2.20)], frequency=2)
+
+    c = YieldCurve(val, [YieldCurveNode(1.0, 0.95)])
+    with pytest.raises(ValueError, match="finite"):
+        c.discount_factor(float("nan"))
+    assert c.discount_factor(2.0) == pytest.approx(0.95**2, abs=1e-12)
 
 
 def test_unsorted_quotes_nonaligned_tenors_and_frequencies():
@@ -79,10 +97,23 @@ def test_unsorted_quotes_nonaligned_tenors_and_frequencies():
             assert pv == pytest.approx(1.0, abs=1e-12)
 
 
-def test_loglinear_forward_and_flat_extrapolation():
+def test_positivity_monotonicity_boundaries_and_extrapolation():
     val = date(2025, 6, 16)
     quotes = [(0.5, 0.05), (1.0, 0.054), (2.0, 0.058), (5.0, 0.062)]
     curve = YieldCurve.bootstrap_from_par_curve(val, quotes, frequency=2)
+
+    # Strict positivity and monotonicity across dense grid (0.0 .. 15.0Y)
+    grid_t = [k * 0.125 for k in range(121)]
+    dfs = [curve.discount_factor(t) for t in grid_t]
+    assert all(df > 0.0 for df in dfs)
+    assert all(dfs[i] > dfs[i + 1] for i in range(len(dfs) - 1))
+
+    # Continuity around pillar boundaries (t_i +/- 1e-6)
+    for node in curve.nodes[1:]:
+        df_pillar = curve.discount_factor(node.tenor_years)
+        assert df_pillar == pytest.approx(node.discount_factor, abs=1e-14)
+        assert abs(curve.discount_factor(node.tenor_years - 1e-6) - df_pillar) < 1e-5
+        assert abs(curve.discount_factor(node.tenor_years + 1e-6) - df_pillar) < 1e-5
 
     # Piecewise-constant forward rate inside segment (2.0, 5.0)
     f_2_3 = curve.forward_rate(2.0, 3.0)
@@ -98,38 +129,61 @@ def test_loglinear_forward_and_flat_extrapolation():
     assert curve.discount_factor(0.0) == 1.0
 
 
-def test_curve_bootstrap_matches_quantlib_piecewise_loglinear():
-    # Build an independent QuantLib PiecewiseLogLinearDiscount curve using
-    # DepositRateHelper (0.5Y) + FixedRateBondHelper (1Y, 2Y, 3Y, 5Y) under 30/360
-    # and NullCalendar so integer half-year tenors equal exact 0.5*k years.
+@pytest.mark.parametrize(
+    "freq,ql_freq,mm_months,quotes",
+    [
+        # Semiannual aligned curve
+        (
+            2,
+            ql.Semiannual,
+            6,
+            [(0.5, 0.0535), (1.0, 0.0550), (2.0, 0.0570), (3.0, 0.0585), (5.0, 0.0610)],
+        ),
+        # Annual gapped curve (1Y -> 3Y -> 5Y)
+        (
+            1,
+            ql.Annual,
+            12,
+            [(1.0, 0.0540), (3.0, 0.0585), (5.0, 0.0615)],
+        ),
+        # Quarterly gapped curve (0.25Y -> 1Y -> 3Y -> 5Y)
+        (
+            4,
+            ql.Quarterly,
+            3,
+            [(0.25, 0.0525), (1.0, 0.0550), (3.0, 0.0585), (5.0, 0.0610)],
+        ),
+    ],
+)
+def test_curve_bootstrap_matches_quantlib_piecewise_loglinear(
+    freq: int,
+    ql_freq: int,
+    mm_months: int,
+    quotes: list[tuple[float, float]],
+):
     val = date(2025, 6, 16)
     ql_val = ql.Date(16, 6, 2025)
     ql.Settings.instance().evaluationDate = ql_val
     dc = ql.Thirty360(ql.Thirty360.BondBasis)
     cal = ql.NullCalendar()
 
-    par_quotes = [(0.5, 0.0535), (1.0, 0.0550), (2.0, 0.0570), (3.0, 0.0585), (5.0, 0.0610)]
-    helpers = []
-
-    # 6M deposit helper
-    helpers.append(
+    helpers = [
         ql.DepositRateHelper(
-            ql.QuoteHandle(ql.SimpleQuote(par_quotes[0][1])),
-            ql.Period(6, ql.Months),
+            ql.QuoteHandle(ql.SimpleQuote(quotes[0][1])),
+            ql.Period(mm_months, ql.Months),
             0,
             cal,
             ql.Unadjusted,
             False,
             dc,
         )
-    )
-    # Semiannual par bond helpers for 1Y..5Y
-    for tenor_yrs, rate in par_quotes[1:]:
-        mat = ql_val + ql.Period(int(tenor_yrs * 12), ql.Months)
+    ]
+    for tenor_yrs, rate in quotes[1:]:
+        mat = ql_val + ql.Period(int(round(tenor_yrs * 12)), ql.Months)
         sched = ql.Schedule(
             ql_val,
             mat,
-            ql.Period(ql.Semiannual),
+            ql.Period(ql_freq),
             cal,
             ql.Unadjusted,
             ql.Unadjusted,
@@ -149,10 +203,12 @@ def test_curve_bootstrap_matches_quantlib_piecewise_loglinear():
         )
 
     ql_curve = ql.PiecewiseLogLinearDiscount(ql_val, helpers, dc)
-    our_curve = YieldCurve.bootstrap_from_par_curve(val, par_quotes, frequency=2)
+    our_curve = YieldCurve.bootstrap_from_par_curve(val, quotes, frequency=freq)
 
-    # Compare both pillar tenors and interpolated tenors (0.75Y, 1.5Y, 2.5Y, 4.0Y)
-    for t_months in (6, 9, 12, 18, 24, 30, 36, 48, 60):
+    # Compare pillar tenors and interpolated tenors across 0.25Y..5Y
+    for t_months in (3, 6, 9, 12, 18, 24, 30, 36, 48, 60):
+        if t_months < mm_months:
+            continue
         t_yrs = t_months / 12.0
         target_d = ql_val + ql.Period(t_months, ql.Months)
         ql_df = ql_curve.discount(target_d)

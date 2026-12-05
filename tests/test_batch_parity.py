@@ -1,4 +1,13 @@
-"""Stress parity tests comparing batch Numba/Python kernels vs scalar reference solvers."""
+"""Stress parity tests comparing batch Numba/Python kernels vs scalar reference solvers.
+
+Justified numerical tolerances:
+- Python 6-metric baseline vs. Numba JIT (all 6 metrics): < 1e-12 (both use IEEE-754 float64
+  with identical Neumaier compensated summation order).
+- Serial vs. Parallel Numba JIT (pricing & YTM): exact 0.0 difference (np.array_equal)
+  guaranteed by sequential per-bond cash-flow loops inside `prange`.
+- Scalar Brent (`yield_from_price`) vs. Batch Bisection (`solve_ytm_batch_jit`): < 1e-9
+  (both target 1e-12 residual/bracket tolerance across extreme -80%..+80% and near-zero regimes).
+"""
 
 from datetime import date
 
@@ -18,11 +27,12 @@ from bond_engine.types import (
     BusinessDayConvention,
     DayCountConvention,
     Frequency,
+    StubType,
 )
 
 
 def _stress_universe() -> tuple[list[BondSpec], list[date], np.ndarray, list[float]]:
-    """Construct diverse stress scenarios: discount, premium, near-zero, short-mat, neg-yield, ex-div."""
+    """Construct diverse stress scenarios: discount, premium, near-zero, short-mat, neg-yield, ex-div, irregular."""
     cases: list[tuple[BondSpec, date, float | None, float | None]] = [
         # 1. Deep discount (target price = 20.0)
         (
@@ -52,7 +62,7 @@ def _stress_universe() -> tuple[list[BondSpec], list[date], np.ndarray, list[flo
             None,
             180.0,
         ),
-        # 3. Extreme negative yield (-5%, -25%, -80%)
+        # 3. Extreme negative yields (-5%, -25%, -80%)
         (
             BondSpec(
                 bond_id="NEG-5PCT",
@@ -191,6 +201,100 @@ def _stress_universe() -> tuple[list[BondSpec], list[date], np.ndarray, list[flo
             None,
             12.5,
         ),
+        # 8. Irregular stubs + Amortizing + Step-Up cash-flow schedules
+        (
+            BondSpec(
+                bond_id="STUB-SHORT-FRONT",
+                issue_date=date(2024, 11, 10),
+                maturity_date=date(2029, 9, 15),
+                coupon_rate=0.0625,
+                frequency=Frequency.SEMIANNUAL,
+                day_count=DayCountConvention.ACT_ACT_ICMA,
+                stub_type=StubType.SHORT_FRONT,
+            ),
+            date(2025, 6, 15),
+            0.058,
+            None,
+        ),
+        (
+            BondSpec(
+                bond_id="STUB-LONG-FRONT",
+                issue_date=date(2024, 9, 1),
+                maturity_date=date(2028, 9, 15),
+                coupon_rate=0.06,
+                frequency=Frequency.SEMIANNUAL,
+                day_count=DayCountConvention.ACT_ACT_ICMA,
+                stub_type=StubType.LONG_FRONT,
+            ),
+            date(2025, 6, 15),
+            0.065,
+            None,
+        ),
+        (
+            BondSpec(
+                bond_id="STUB-SHORT-BACK",
+                issue_date=date(2024, 1, 15),
+                maturity_date=date(2028, 10, 1),
+                coupon_rate=0.055,
+                frequency=Frequency.SEMIANNUAL,
+                day_count=DayCountConvention.ACT_ACT_ICMA,
+                stub_type=StubType.SHORT_BACK,
+            ),
+            date(2025, 6, 15),
+            0.051,
+            None,
+        ),
+        (
+            BondSpec(
+                bond_id="STUB-LONG-BACK",
+                issue_date=date(2024, 1, 15),
+                maturity_date=date(2028, 10, 1),
+                coupon_rate=0.055,
+                frequency=Frequency.SEMIANNUAL,
+                day_count=DayCountConvention.ACT_ACT_ICMA,
+                stub_type=StubType.LONG_BACK,
+            ),
+            date(2025, 6, 15),
+            0.069,
+            None,
+        ),
+        (
+            BondSpec(
+                bond_id="AMORT-STRESS",
+                issue_date=date(2024, 1, 15),
+                maturity_date=date(2028, 1, 15),
+                coupon_rate=0.0825,
+                frequency=Frequency.SEMIANNUAL,
+                day_count=DayCountConvention.ACT_365F,
+                bond_type=BondType.AMORTIZING,
+                amortization_schedule=(
+                    (date(2026, 1, 15), 0.25),
+                    (date(2027, 1, 15), 0.25),
+                    (date(2028, 1, 15), 0.50),
+                ),
+            ),
+            date(2025, 6, 15),
+            0.079,
+            None,
+        ),
+        (
+            BondSpec(
+                bond_id="STEPUP-STRESS",
+                issue_date=date(2023, 9, 1),
+                maturity_date=date(2028, 9, 1),
+                coupon_rate=0.072,
+                frequency=Frequency.QUARTERLY,
+                day_count=DayCountConvention.ACT_360,
+                bond_type=BondType.STEP_UP,
+                step_up_schedule=(
+                    (date(2025, 9, 1), 0.080),
+                    (date(2027, 9, 1), 0.090),
+                ),
+            ),
+            date(2025, 6, 15),
+            0.084,
+            None,
+        ),
     ]
 
     specs: list[BondSpec] = []
@@ -278,15 +382,38 @@ def test_batch_ytm_solver_rejects_invalid_target_prices():
         calendar="WEEKEND_ONLY",
         ex_dividend_days=7,
     )
-    # Normal settlement (accrued > 0) with negative dirty price (-5.0), zero dirty, and NaN
+    short_1d = BondSpec(
+        bond_id="UNREACHABLE-1D",
+        issue_date=date(2024, 6, 15),
+        maturity_date=date(2025, 6, 15),
+        coupon_rate=0.06,
+        frequency=Frequency.SEMIANNUAL,
+        day_count=DayCountConvention.ACT_365F,
+    )
     settle_norm = date(2025, 6, 15)
-    # Ex-div settlement (accrued < 0, ~ -0.10): clean_price = 0.0 -> dirty < 0
     settle_ex = date(2025, 7, 10)
-    pack = pack_bond_batch([spec, spec, spec, spec], [settle_norm, settle_norm, settle_norm, settle_ex])
+    settle_1d = date(2025, 6, 14)
+    settle_matured = date(2028, 1, 15)
 
-    # Exact accrued at settle_norm makes clean = -accrued -> dirty = 0.0
+    pack = pack_bond_batch(
+        [spec, spec, spec, spec, spec, spec, short_1d, spec],
+        [
+            settle_norm,
+            settle_norm,
+            settle_norm,
+            settle_ex,
+            settle_norm,
+            settle_norm,
+            settle_1d,
+            settle_matured,
+        ],
+    )
+
     zero_dirty_clean = -float(pack.accrued[0])
-    bad_prices = np.array([zero_dirty_clean, -5.0, np.nan, 0.0], dtype=np.float64)
+    bad_prices = np.array(
+        [zero_dirty_clean, -5.0, np.nan, 0.0, np.inf, -np.inf, 1e-9, 100.0],
+        dtype=np.float64,
+    )
 
     with pytest.raises(ValueError, match="Invalid or unbracketed target price"):
         solve_ytm_batch_jit(pack, bad_prices, parallel=True, raise_on_invalid=True)

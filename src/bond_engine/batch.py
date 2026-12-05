@@ -9,8 +9,9 @@ import time
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+import numba
 import numpy as np
-from numba import njit, prange
+from numba import get_num_threads, njit, prange, threading_layer
 
 from bond_engine.pricing import _discount_periods, _effective_future_flows
 from bond_engine.schedule import generate_cash_flows
@@ -676,8 +677,13 @@ def run_benchmark(
         "environment": {
             "python_version": platform.python_version(),
             "platform": platform.platform(),
+            "processor": platform.processor(),
             "cpu_count": os.cpu_count(),
             "numpy_version": np.__version__,
+            "numba_version": numba.__version__,
+            "numba_threads": int(get_num_threads()),
+            "numba_threading_layer": threading_layer(),
+            "seed": seed,
         },
         "n_bonds": n_bonds,
         "trials": trials,

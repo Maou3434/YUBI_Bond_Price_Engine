@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test Suite & Submission Checks (Python 3.11)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11.9
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.22"
+          python-version: "3.11.9"
+
+      - name: Install locked dependencies (including QuantLib & Hypothesis)
+        run: uv sync --frozen
+
+      - name: Run complete test suite deterministically
+        run: uv run --frozen pytest -v --hypothesis-seed=20250616
+
+      - name: Verify SUBMISSION.md word count <= 800
+        run: |
+          uv run --frozen python -c "from pathlib import Path; w = len(Path('SUBMISSION.md').read_text(encoding='utf-8').split()); print('SUBMISSION.md word count:', w); assert w <= 800"
+
+      - name: Smoke-run CLI end-to-end evaluation
+        run: uv run --frozen bond-engine run --n-bonds 2000
+
+  docker:
+    name: Reproducible Container Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build digest-pinned Docker image
+        run: docker build -t yubi-bond-engine .
+
+      - name: Run containerized test suite and CLI benchmark
+        run: docker run --rm yubi-bond-engine
