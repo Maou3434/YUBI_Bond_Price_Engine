@@ -6,7 +6,7 @@ Deterministic, high-throughput fixed-income valuation, yield-curve bootstrapping
 
 ## One-Command Execution Routine (< 3 Minutes)
 
-Run the complete test suite (58 unit, property-based, invariant, and QuantLib oracle tests), portfolio valuation, demand-elasticity clearing analysis, and 20,000-bond batch benchmark inside a pinned, reproducible container:
+Run the complete test suite (66 unit, property-based, invariant, curve, batch-parity, web UI, and QuantLib oracle tests), portfolio valuation, demand-elasticity clearing analysis, and 20,000-bond batch benchmark inside a pinned, reproducible container:
 
 ```bash
 docker build -t yubi-bond-engine . && docker run --rm yubi-bond-engine
@@ -63,10 +63,13 @@ yubi-challenge-bond-engine/
 └── tests/
     ├── test_daycount.py          # ISDA/ICMA conventions & Feb/leap-year rules
     ├── test_schedule.py          # Stubs, payment lag, amortizing, step-up, floating, ex-div
+    ├── test_curve.py             # Curve validation, gap bootstrap & QuantLib PiecewiseLogLinear oracle
     ├── test_pricing_and_risk.py  # Par identity, -4%..+80% YTM, Z-spread, effective duration
     ├── test_elasticity.py        # Parametric curves, pro-rata clearing, supply shocks
-    ├── test_invariants.py        # Hypothesis property tests + bit-exact serial/parallel parity
-    └── test_oracle_quantlib.py   # Differential oracle verification against QuantLib 1.41
+    ├── test_invariants.py        # Hypothesis property tests (all 7 day counts, all structures)
+    ├── test_batch_parity.py      # 6-metric Python/JIT parity & extreme YTM stress tests
+    ├── test_oracle_quantlib.py   # Differential bond oracle verification against QuantLib 1.41
+    └── test_web.py               # In-process HTTP integration tests for the Web UI workbench
 ```
 
 ---

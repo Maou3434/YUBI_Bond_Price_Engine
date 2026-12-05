@@ -10,7 +10,16 @@ from bond_engine.batch import pack_bond_batch, price_batch_jit, solve_ytm_batch_
 from bond_engine.daycount import year_fraction
 from bond_engine.elasticity import OrderBookDemand, clear_primary_issuance
 from bond_engine.pricing import price_from_yield, risk_metrics, yield_from_price
-from bond_engine.types import BidOrder, BondSpec, DayCountConvention, Frequency
+from bond_engine.schedule import generate_cash_flows
+from bond_engine.types import (
+    BidOrder,
+    BondSpec,
+    BondType,
+    BusinessDayConvention,
+    DayCountConvention,
+    Frequency,
+    StubType,
+)
 
 
 @st.composite
@@ -22,20 +31,43 @@ def valid_bond_and_state(draw):
     settle_days = draw(st.integers(min_value=1, max_value=(maturity - issue).days - 30))
     settle = issue + timedelta(days=settle_days)
 
-    cpn = draw(st.floats(min_value=0.005, max_value=0.12))
-    freq = draw(st.sampled_from([Frequency.ANNUAL, Frequency.SEMIANNUAL, Frequency.QUARTERLY]))
-    dc = draw(
+    bond_type = draw(
         st.sampled_from(
             [
-                DayCountConvention.ACT_360,
-                DayCountConvention.ACT_365F,
-                DayCountConvention.ACT_ACT_ISDA,
-                DayCountConvention.ACT_ACT_ICMA,
-                DayCountConvention.THIRTY_360_US,
-                DayCountConvention.THIRTY_E_360,
+                BondType.FIXED,
+                BondType.ZERO_COUPON,
+                BondType.AMORTIZING,
+                BondType.STEP_UP,
+                BondType.FLOATING,
             ]
         )
     )
+    cpn = 0.0 if bond_type == BondType.ZERO_COUPON else draw(st.floats(min_value=0.005, max_value=0.12))
+    freq = (
+        Frequency.ZERO
+        if bond_type == BondType.ZERO_COUPON
+        else draw(st.sampled_from([Frequency.ANNUAL, Frequency.SEMIANNUAL, Frequency.QUARTERLY]))
+    )
+    dc = draw(st.sampled_from(list(DayCountConvention)))
+    stub = draw(st.sampled_from(list(StubType)))
+    ex_div = 0 if bond_type == BondType.ZERO_COUPON else draw(st.sampled_from([0, 5, 7]))
+    cal = "WEEKEND_ONLY" if ex_div > 0 else "NONE"
+    bdc = BusinessDayConvention.FOLLOWING if ex_div > 0 else BusinessDayConvention.UNADJUSTED
+
+    amort = ()
+    if bond_type == BondType.AMORTIZING:
+        mid1 = date(issue.year + 1, issue.month, min(issue.day, 28))
+        amort = ((mid1, 0.3), (maturity, 0.7))
+
+    step_up = ()
+    if bond_type == BondType.STEP_UP:
+        step_date = date(issue.year + 1, issue.month, min(issue.day, 28))
+        step_up = ((step_date, min(0.15, cpn + 0.02)),)
+
+    spread = 0.015 if bond_type == BondType.FLOATING else 0.0
+    floor_rate = 0.02 if bond_type == BondType.FLOATING else None
+    cap_rate = 0.12 if bond_type == BondType.FLOATING else None
+
     ytm = draw(st.floats(min_value=-0.02, max_value=0.25))
     spec = BondSpec(
         bond_id="HYP-BOND",
@@ -44,31 +76,42 @@ def valid_bond_and_state(draw):
         coupon_rate=cpn,
         frequency=freq,
         day_count=dc,
+        business_day_convention=bdc,
+        calendar=cal,
+        stub_type=stub,
+        ex_dividend_days=ex_div,
+        bond_type=bond_type,
+        amortization_schedule=amort,
+        step_up_schedule=step_up,
+        spread=spread,
+        floor_rate=floor_rate,
+        cap_rate=cap_rate,
     )
     return spec, settle, ytm
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=70, deadline=None)
 @given(data=valid_bond_and_state())
 def test_invariant_parity_roundtrip_monotonicity_convexity(data):
     spec, settle, ytm = data
+    cfs = generate_cash_flows(spec, index_rate=0.05 if spec.bond_type == BondType.FLOATING else None)
 
     # 1. Clean/Dirty Parity
-    dirty, clean, acc = price_from_yield(spec, settle, ytm)
+    dirty, clean, acc = price_from_yield(spec, settle, ytm, cash_flows=cfs)
     assert abs(dirty - (clean + acc)) < 1e-11
 
     # 2. Price <-> YTM Round-Trip (< 1e-10)
-    solved_ytm = yield_from_price(spec, settle, clean, is_clean=True)
-    dirty_rt, clean_rt, _ = price_from_yield(spec, settle, solved_ytm)
+    solved_ytm = yield_from_price(spec, settle, clean, is_clean=True, cash_flows=cfs)
+    dirty_rt, clean_rt, _ = price_from_yield(spec, settle, solved_ytm, cash_flows=cfs)
     assert abs(clean_rt - clean) < 1e-10
     assert abs(dirty_rt - dirty) < 1e-10
 
     # 3. Strict Monotonicity (dP/dy < 0) & Positive Convexity (d2P/dy2 > 0)
     dy = 0.0025
-    dirty_up, _, _ = price_from_yield(spec, settle, ytm + dy)
-    dirty_dn, _, _ = price_from_yield(spec, settle, ytm - dy)
+    dirty_up, _, _ = price_from_yield(spec, settle, ytm + dy, cash_flows=cfs)
+    dirty_dn, _, _ = price_from_yield(spec, settle, ytm - dy, cash_flows=cfs)
     assert dirty_dn > dirty > dirty_up
-    metrics = risk_metrics(spec, settle, ytm)
+    metrics = risk_metrics(spec, settle, ytm, cash_flows=cfs)
     assert metrics["convexity"] > 0.0
 
 
